@@ -185,6 +185,8 @@ jobs:
             -archivePath "$RUNNER_TEMP/Exameow.xcarchive" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="$SIGN_ID" \
+            DEVELOPMENT_TEAM="${{ vars.IOS_TEAM_ID }}" \
+            PROVISIONING_PROFILE_SPECIFIER="${{ vars.IOS_PROFILE_SPECIFIER }}" \
             OTHER_CODE_SIGN_FLAGS="--keychain $RUNNER_TEMP/build.keychain-db"
 
       - name: Export IPA
@@ -203,6 +205,11 @@ jobs:
             <string>manual</string>
             <key>signingCertificate</key>
             <string>$SIGN_ID</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${{ vars.IOS_BUNDLE_ID }}</key>
+              <string>${{ vars.IOS_PROFILE_SPECIFIER }}</string>
+            </dict>
             <key>stripSwiftSymbols</key>
             <true/>
             <key>compileBitcode</key>
