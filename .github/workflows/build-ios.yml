@@ -165,8 +165,17 @@ jobs:
         run: |
           set -euo pipefail
           cd src-tauri/gen/apple
-          SCHEME=$(xcodebuild -list -project exameow.xcodeproj -json \
-            | python3 -c 'import sys,json;d=json.load(sys.stdin);p=list(d["project"].values())[0];s=[x for x in p["schemes"] if "iOS" in x];print(s[0] if s else p["schemes"][0])')
+          SCHEME=$(xcodebuild -list -project exameow.xcodeproj 2>/dev/null \
+            | awk '/Schemes:/{f=1;next} f && NF {print $1}' | grep -i ios | head -1)
+          if [ -z "$SCHEME" ]; then
+            SCHEME=$(xcodebuild -list -project exameow.xcodeproj 2>/dev/null \
+              | awk '/Schemes:/{f=1;next} f && NF {print $1}' | head -1)
+          fi
+          if [ -z "$SCHEME" ]; then
+            echo "::error::could not detect scheme"
+            xcodebuild -list -project exameow.xcodeproj || true
+            exit 1
+          fi
           echo "Scheme: $SCHEME"
           xcodebuild archive \
             -project exameow.xcodeproj \
