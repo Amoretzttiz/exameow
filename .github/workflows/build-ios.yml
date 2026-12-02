@@ -83,18 +83,23 @@ jobs:
             -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s \
             "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/cert.p12"
 
-          SHA1=$(security find-identity -p codesigning "$KEYCHAIN" \
-            | awk -F'"' '/iPhone Distribution|Apple Development|Apple Distribution/ {gsub(/ /,"",$1); print $1; exit}')
-          if [ -z "$SHA1" ]; then
+          CN=$(security find-identity -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(.*\)".*/\1/p' \
+            | grep -E 'iPhone Distribution|Apple Distribution|Apple Development' | head -1)
+          if [ -z "$CN" ]; then
             echo "::error::no signing identity found in keychain"
             security find-identity -p codesigning "$KEYCHAIN" || true
             exit 1
           fi
-          echo "signing_identity=$SHA1" >> "$GITHUB_OUTPUT"
-          echo "Signing identity SHA-1: $SHA1"
+          echo "signing_identity=$CN" >> "$GITHUB_OUTPUT"
+          echo "Signing identity: $CN"
           security find-identity -p codesigning "$KEYCHAIN"
+          echo "--- validity ---"
+          security find-identity -v -p codesigning "$KEYCHAIN" || true
 
       - name: Ensure Apple WWDR intermediate (best effort)
         run: |
