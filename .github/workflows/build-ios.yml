@@ -34,7 +34,6 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          xcrun simctl list runtimes | head -n 20 || true
 
       - uses: pnpm/action-setup@v4
         with:
@@ -227,7 +226,7 @@ jobs:
           pattern = re.compile(r"(buildSettings = \{\n)(.*?)(\n(\t+)\};)", re.DOTALL)
 
           def repl(match: re.Match) -> str:
-              nonlocal patched
+              global patched
               head, body, tail, close_indent = match.group(1), match.group(2), match.group(3), match.group(4)
               if "PRODUCT_BUNDLE_IDENTIFIER" not in body:
                   return match.group(0)
