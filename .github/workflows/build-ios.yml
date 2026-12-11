@@ -118,6 +118,7 @@ jobs:
           fi
 
       - name: Install provisioning profile
+        id: profile
         env:
           PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
         run: |
@@ -129,10 +130,24 @@ jobs:
           UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
           NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")
           APPID=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/profile.plist")
+          PROVISIONS_ALL=$(/usr/libexec/PlistBuddy -c 'Print :ProvisionsAllDevices' "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo "false")
+          GET_TASK_ALLOW=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo "false")
+          HAS_DEVICES=$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices:0' "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo "")
+          if [ "$PROVISIONS_ALL" = "true" ]; then
+            EXPORT_METHOD="enterprise"
+          elif [ "$GET_TASK_ALLOW" = "true" ]; then
+            EXPORT_METHOD="development"
+          elif [ -n "$HAS_DEVICES" ]; then
+            EXPORT_METHOD="ad-hoc"
+          else
+            EXPORT_METHOD="app-store-connect"
+          fi
           cp "$RUNNER_TEMP/profile.mobileprovision" "$DEST/$UUID.mobileprovision"
+          echo "export_method=$EXPORT_METHOD" >> "$GITHUB_OUTPUT"
           echo "Profile UUID=$UUID"
           echo "Profile Name=$NAME"
           echo "App ID=$APPID"
+          echo "Export Method=$EXPORT_METHOD"
 
       - name: Init iOS project
         run: |
@@ -181,11 +196,16 @@ jobs:
             xcodebuild -list -project exameow.xcodeproj || true
             exit 1
           fi
+          CONFIG=$(xcodebuild -list -project exameow.xcodeproj 2>/dev/null \
+            | awk '/Build Configurations:/{f=1;next} /^$/{f=0} f && NF {print $1}' \
+            | grep -ix release | head -1)
+          CONFIG="${CONFIG:-release}"
           echo "Scheme: $SCHEME"
+          echo "Configuration: $CONFIG"
           xcodebuild archive \
             -project exameow.xcodeproj \
             -scheme "$SCHEME" \
-            -configuration Release \
+            -configuration "$CONFIG" \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Exameow.xcarchive" \
             CODE_SIGN_STYLE=Manual \
@@ -197,15 +217,20 @@ jobs:
       - name: Export IPA
         env:
           SIGN_ID: ${{ steps.cert.outputs.signing_identity }}
+          EXPORT_METHOD: ${{ steps.profile.outputs.export_method }}
+          KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
         run: |
           set -euo pipefail
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$RUNNER_TEMP/build.keychain-db"
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
             <key>method</key>
-            <string>ad-hoc</string>
+            <string>$EXPORT_METHOD</string>
+            <key>teamID</key>
+            <string>${{ vars.IOS_TEAM_ID }}</string>
             <key>signingStyle</key>
             <string>manual</string>
             <key>signingCertificate</key>
@@ -225,8 +250,7 @@ jobs:
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Exameow.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -allowProvisioningUpdates
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
           ls -lh "$RUNNER_TEMP/export"
 
       - name: Collect artifact
